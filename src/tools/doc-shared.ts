@@ -6,6 +6,7 @@ export const BOARD_LABEL: Record<string, string> = {
   B0000128: "주석공시 모범사례",
   B0000154: "회계감독 동향자료",
   B0000140: "외부감사 업무자료",
+  B0000419: "외부감사 FAQ",
   B0000155: "내부회계관리제도",
   B0000152: "교육자료",
   B0000135: "심사·감리 지적사례",
@@ -19,6 +20,7 @@ export const BOARD_KEY: Record<string, string> = {
   modelnotes: "B0000128",
   trend: "B0000154",
   extaudit: "B0000140",
+  auditfaq: "B0000419",
   icfr: "B0000155",
   education: "B0000152",
   sanction_case: "B0000135",
@@ -28,7 +30,7 @@ export const BOARD_KEY: Record<string, string> = {
 };
 
 export const BOARD_PARAM_VALUES = [
-  "press", "guidance", "modelnotes", "manual", "trend", "extaudit", "icfr",
+  "press", "guidance", "modelnotes", "manual", "trend", "extaudit", "auditfaq", "icfr",
   "education", "sanction_case", "sanction_corp", "fsc_press",
 ] as const;
 
