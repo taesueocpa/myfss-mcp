@@ -10,11 +10,11 @@ export const getDocument = defineTool({
   purpose: `- To read and quote a found document — summary·snippet are never quoting grounds.`,
   usage: `1. "그 자료 본문 보여줘" → ntt_id=12345
 2. "길어서 잘렸는데 이어서" → ntt_id=12345, offset_chars=60000
-3. "앞부분만 짧게" → ntt_id=12345, max_chars=8000`,
+3. "실무안내에서 본질가치 대목" → ntt_id=12345, find="본질가치"`,
   response: `- { ntt_id, date, board, source, title, nature, topics, depts, summary, url,
-  attachments:[{file_name, ext, parsed}], body_total_chars, offset_chars, truncated, body }
-- truncated=true means offset_chars+max_chars < body_total_chars — raise offset_chars to continue.
-- Unknown id returns { error: "ntt_id {n} 없음" }.
+  attachments:[{file_name, ext, parsed}], body_total_chars, offset_chars, truncated, find_hits?, body }
+- truncated=true → raise offset_chars to continue. find_hits = offsets of every find hit.
+- Unknown id → { error: "ntt_id {n} 없음" }.
 - body = "(본문 없음)" when nothing was parsed and no HTML 본문 exists.`,
   rules: `- body = parsed attachments (parsed=true) joined under "## 첨부: {file_name}" heads;
   with no attachment body it falls back to the detail-page HTML body (mostly FSC).
@@ -24,9 +24,10 @@ export const getDocument = defineTool({
     ntt_id: z.number().describe("search_documents/list_recent가 반환한 ntt_id"),
     max_chars: z.number().optional().default(60000).describe("본문 최대 길이(자)"),
     offset_chars: z.number().optional().default(0).describe("본문 시작 오프셋 (긴 문서 이어읽기)"),
+    find: z.string().optional().describe("이 말이 처음 나오는 자리로 건너뛴다 (긴 책자에서 대목 찾기, 대소문자 무시)"),
   },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  handler: async ({ ntt_id, max_chars, offset_chars }, { corpus }) => {
+  handler: async ({ ntt_id, max_chars, offset_chars, find }, { corpus }) => {
     const doc = corpus.prepare(`
       SELECT ntt_id, published_at, title, nature, summary, board, source, source_url, markdown
       FROM documents WHERE ntt_id = ?`).get(ntt_id) as (DocRow & { markdown: string | null }) | undefined;
@@ -41,6 +42,15 @@ export const getDocument = defineTool({
       .filter((a) => a.parse_status === "ok" && a.markdown)
       .map((a) => `## 첨부: ${a.file_name}\n\n${a.markdown}`);
     const full = parts.join("\n\n---\n\n") || (doc.markdown ?? "");
+    let hits: number[] | undefined;
+    if (find?.trim()) {
+      const lower = full.toLowerCase();
+      const needle = find.trim().toLowerCase();
+      hits = [];
+      for (let i = lower.indexOf(needle); i >= 0 && hits.length < 50; i = lower.indexOf(needle, i + needle.length)) hits.push(i);
+      const first = hits.find((i) => i >= offset_chars);
+      if (first !== undefined) offset_chars = Math.max(0, first - 400);
+    }
     const body = full.slice(offset_chars, offset_chars + max_chars);
 
     return asText({
@@ -49,6 +59,7 @@ export const getDocument = defineTool({
       body_total_chars: full.length,
       offset_chars,
       truncated: offset_chars + max_chars < full.length,
+      ...(hits ? { find_hits: hits } : {}),
       body: body || "(본문 없음)",
     });
   },

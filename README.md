@@ -2,7 +2,9 @@
 
 Full-text search over the accounting and disclosure supervision documents published by Korea's Financial Supervisory Service (FSS) and Financial Services Commission (FSC), served as a remote [MCP](https://modelcontextprotocol.io) server for accounting professionals.
 
-The corpus covers twelve boards from 2010 onward: supervisory guidance (감독지침), audit review findings (심사·감리 지적사례), enforcement results (회계감리결과제재), model note disclosures (주석공시 모범사례), accounting supervision trends, external audit materials, the external audit FAQ (외부감사 FAQ), ICFR (내부회계관리제도) materials, education materials, FSS press releases, FSC press releases (the accounting teams and the Fair Market Division, 공정시장과), and manually registered documents. Attachments (HWP, HWPX, PDF) are converted to Markdown so the body of each document is searchable and quotable, and every document carries a topic set, a document nature, and a two-sentence summary.
+The corpus covers twenty boards from 2010 onward, including the corporate disclosure boards (기업공시서식 작성기준 and its revisions, 기업공시 실무안내, 공시유의사항, 공시 FAQ, 공시조사결과제재), the DART corporate disclosure guide pages, and Korea Exchange (KRX) disclosure materials, regulation notices and value-up guidance. It also covers supervisory guidance (감독지침), audit review findings (심사·감리 지적사례), enforcement results (회계감리결과제재), model note disclosures (주석공시 모범사례), accounting supervision trends, external audit materials, the external audit FAQ (외부감사 FAQ), ICFR (내부회계관리제도) materials, education materials, FSS press releases, FSC press releases (the accounting teams and the Fair Market Division, 공정시장과), and manually registered documents. Attachments (HWP, HWPX, PDF) are converted to Markdown so the body of each document is searchable and quotable, and every document carries a topic set, a document nature, and a two-sentence summary. Documents that are re-issued in new editions are grouped so that searches return the current edition by default, and the same file posted on several boards is indexed once.
+
+A second layer holds disclosure regulations article by article: the Financial Investment Services and Capital Markets Act (자본시장법) with its decree and rule, the FSC Regulation on Securities Issuance and Disclosure (증권의 발행 및 공시 등에 관한 규정) and its FSS enforcement rule, the External Audit Act and regulation, the Commercial Act and decree, the Fair Trade Act disclosure provisions and FTC notices, the Capital Market Investigation Regulation, and the Korea Exchange disclosure, listing, business and market surveillance regulations for KOSPI, KOSDAQ and KONEX. Each article carries the effective date of the edition it was collected from.
 
 - Endpoint: `https://myfss.eocpa.kr/mcp` (Streamable HTTP, stateless)
 - Protocol: MCP revision `2026-07-28` (per-request metadata, `server/discover`, no handshake) and `2025-11-25` and earlier (`initialize`) are both served on that one endpoint
@@ -22,6 +24,8 @@ What the regulator checks is written down: in review findings, in guidance, in t
 | `get_document` | `ntt_id`, `max_chars?`, `offset_chars?` | Document metadata plus the attachment body as Markdown, paged with `offset_chars` |
 | `list_recent` | `limit?`, `board?` | Latest documents by publication date |
 | `list_tags` | — | The vocabulary that filters accept: topics, natures, boards (key and label), top departments |
+| `search_regulations` | `query?`, `reg?`, `market?`, `limit?`, `offset?` | Regulation articles that contain every query token, with the article number, title, chapter path, effective date and a snippet; without a query, the list of collected regulations |
+| `get_regulation` | `reg`, `article?`, `context?`, `max_chars?`, `offset?`, `limit?` | The article text (with neighbouring articles on request) and the regulation edition; without an article, the table of contents |
 
 Every tool is read-only, idempotent, and local (SQLite + FTS5). No external call is made while serving a request.
 
