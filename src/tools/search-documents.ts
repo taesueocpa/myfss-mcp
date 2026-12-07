@@ -21,7 +21,7 @@ export const searchDocuments = defineTool({
 - source: "fss"=금융감독원, "fsc"=금융위원회, "krx"=한국거래소. edition = 개정판 묶음 {group, current}.`,
   rules: `- board is asymmetric: param = English key, response = 한글 라벨 — never feed it back.
 - topics·depts are joined strings (", " / " / "), not arrays — split first.
-- All tokens must appear; 제목 hits rank first. No query → 게시일 DESC. Superseded editions hidden by default.
+- All tokens must appear; rank = 제목·densest passage·recency. No query → 게시일 DESC. Superseded editions hidden by default.
 - Corpus = 2010 onward; quote body via get_document, not summary·snippet.`,
   input: {
     query: z.string().optional().describe("검색 키워드 (공백 구분, 예: '전환사채 콜옵션')"),
@@ -95,8 +95,9 @@ export const searchDocuments = defineTool({
 
     const ix = docIndex(corpus);
     const q = queryTerms(query);
-    const stats = rankStats(corpus, ix, q);
     const found = findDocs(corpus, ix, splitQuery(query).match, q, scope);
+    if (!found.length) return asText({ total: 0, showing: 0, offset, note: NOTE, results: [] });
+    const stats = rankStats(corpus, ix, q);
     let sup = 0, dup = 0;
     const kept = found.filter((d) => {
       if (superseded.has(d.ntt_id)) { sup++; return false; }
@@ -107,10 +108,12 @@ export const searchDocuments = defineTool({
 
     const rowStmt = corpus.prepare(`${ROW} WHERE d.ntt_id = ?`);
     const textStmt = corpus.prepare(`SELECT title, summary, body FROM docs_fts WHERE rowid = ?`);
-    const results = ranked.slice(offset, offset + limit).map((d) => {
+    const results = ranked.slice(offset, offset + limit).map(({ d, winStart }) => {
       const row = rowStmt.get(d.ntt_id) as DocRow;
       const t = textStmt.get(d.rowid) as { title: string | null; summary: string | null; body: string | null } | undefined;
-      const snippet = makeSnippet(t?.body ?? "", q, stats) ?? makeSnippet(t?.summary ?? "", q, stats)
+      const headLen = (t?.title ?? "").length + 1 + (t?.summary ?? "").length + 1;
+      const from = winStart === undefined ? 0 : Math.max(0, d.buf.toString("utf8", 0, winStart).length - headLen);
+      const snippet = makeSnippet(t?.body ?? "", q, stats, "[", "]", 14, 30, from) ?? makeSnippet(t?.summary ?? "", q, stats)
         ?? makeSnippet(t?.title ?? "", q, stats);
       return decorate(corpus, snippet ? { ...row, snippet } : row);
     });

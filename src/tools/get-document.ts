@@ -2,6 +2,7 @@ import { z } from "zod";
 import { defineTool } from "./spec.js";
 import { asText } from "../core/result.js";
 import { decorate, type DocRow } from "./doc-shared.js";
+import { bestWindow, findTerm } from "../search/rank.js";
 
 export const getDocument = defineTool({
   name: "get_document",
@@ -24,7 +25,7 @@ export const getDocument = defineTool({
     ntt_id: z.number().describe("search_documents/list_recent가 반환한 ntt_id"),
     max_chars: z.number().optional().default(60000).describe("본문 최대 길이(자)"),
     offset_chars: z.number().optional().default(0).describe("본문 시작 오프셋 (긴 문서 이어읽기)"),
-    find: z.string().optional().describe("이 말이 처음 나오는 자리로 건너뛴다 (긴 책자에서 대목 찾기, 대소문자 무시)"),
+    find: z.string().optional().describe("이 말이 처음 나오는 자리로 건너뛴다 (긴 책자에서 대목 찾기, 대소문자 무시). 여러 낱말이 그 꼴대로 없으면 낱말이 가장 몰린 대목으로 간다"),
   },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   handler: async ({ ntt_id, max_chars, offset_chars, find }, { corpus }) => {
@@ -48,6 +49,16 @@ export const getDocument = defineTool({
       const needle = find.trim().toLowerCase();
       hits = [];
       for (let i = lower.indexOf(needle); i >= 0 && hits.length < 50; i = lower.indexOf(needle, i + needle.length)) hits.push(i);
+      const words = [...new Set(needle.split(/\s+/).filter(Boolean))];
+      if (!hits.length && words.length >= 2) {
+        const pos = words.map((w) => {
+          const out: number[] = [];
+          for (let i = findTerm(lower, w); i >= 0 && out.length < 50_000; i = findTerm(lower, w, i + w.length)) out.push(i);
+          return out;
+        });
+        const win = bestWindow(pos, words.map(() => 1), 1000, true);
+        if (win) hits = [win.start];
+      }
       const first = hits.find((i) => i >= offset_chars);
       if (first !== undefined) offset_chars = Math.max(0, first - 400);
     }

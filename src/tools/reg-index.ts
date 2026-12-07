@@ -1,5 +1,5 @@
 import type Database from "better-sqlite3";
-import { idf, TF_CAP, type DocSignals, type QueryTerms, type RankStats } from "../search/rank.js";
+import { bestWindow, idf, RANK, TF_CAP, type DocSignals, type QueryTerms, type RankStats } from "../search/rank.js";
 import { termMatcher } from "./search-index.js";
 
 export interface RegRow {
@@ -108,6 +108,7 @@ export function articleKeys(s: string): string[] {
 export interface RegHit {
   a: RegArticle;
   score: number;
+  from: number;
 }
 
 export function searchArticles(
@@ -127,15 +128,19 @@ export function searchArticles(
   });
   const stats: RankStats = { idf: idfs, avgLen: ix.avgLen };
   const phrases = q.phrases.map((p) => Buffer.from(p, "utf8"));
+  const idfList = q.terms.map((t) => idfs.get(t) ?? 0);
   const hits: RegHit[] = [];
   for (const e of ix.entries) {
     if (regIds && !regIds.has(e.a.reg_id)) continue;
     if (!matchers.every((m) => m.has(e.buf))) continue;
+    const win = bestWindow(matchers.map((m) => m.positions(e.buf, 50_000)), idfList, RANK.windowBytes);
     const sig: DocSignals = {
       tf: matchers.map((m) => m.count(e.buf, TF_CAP)), len: e.len, head: e.head,
       phraseInBody: phrases.some((p) => e.buf.indexOf(p) >= 0),
+      ...(win ? { passage: win.score, passageAll: win.all } : {}),
     };
-    hits.push({ a: e.a, score: relevance(q, stats, sig) });
+    const from = win ? Math.max(0, e.buf.toString("utf8", 0, win.start).length - e.head.length - 1) : 0;
+    hits.push({ a: e.a, score: relevance(q, stats, sig), from });
   }
   hits.sort((x, y) => y.score - x.score || (x.a.reg_id === y.a.reg_id ? x.a.seq - y.a.seq : 0));
   return { hits, stats };

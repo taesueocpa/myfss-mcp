@@ -1,6 +1,6 @@
 {
   "name": "myfss-mcp",
-  "version": "0.26.1",
+  "version": "0.28.1",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -10,7 +10,7 @@
     "start": "node build/main.js"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "^2.3.1",
+    "@modelcontextprotocol/server": "^2.4.0",
     "better-sqlite3": "^12.2.0",
     "zod": "^4.4.3"
   },

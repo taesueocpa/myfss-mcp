@@ -302,6 +302,22 @@ export function dedupeContent(db: Database.Database): { groups: number; dupAttac
   return { groups, dupAttachments, dupDocs, crossPosts };
 }
 
+export const EXCLUDED_DOCS: Readonly<Record<number, string>> = {
+  54712: "합병 등 공시 관련 실무 안내서(2021): 합병가액 산정이 시가에서 공정가액으로 바뀌는 자본시장법 개정(2026.12.9. 시행) 전 내용",
+  18480: "합병 등 특수공시 관련 실무안내서(2017 작성): 위 안내서의 옛 판, 같은 사유",
+};
+
+export function pruneExcluded(db: Database.Database): number {
+  let n = 0;
+  db.transaction(() => {
+    for (const id of Object.keys(EXCLUDED_DOCS).map(Number)) {
+      for (const t of ["document_tags", "document_departments", "attachments"]) db.prepare(`DELETE FROM ${t} WHERE ntt_id = ?`).run(id);
+      n += db.prepare(`DELETE FROM documents WHERE ntt_id = ?`).run(id).changes;
+    }
+  })();
+  return n;
+}
+
 export function rebuildDocsFts(db: Database.Database): number {
   db.exec(`
   CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts USING fts5(

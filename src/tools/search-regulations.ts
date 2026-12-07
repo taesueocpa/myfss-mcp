@@ -46,7 +46,7 @@ export const searchRegulations = defineTool({
     const q = queryTerms(query);
     const byId = new Map(scope.map((r) => [r.reg_id, r]));
     const { hits, stats } = searchArticles(ix, q, relevance, new Set(byId.keys()));
-    const results = hits.slice(offset, offset + limit).map(({ a }) => {
+    const results = hits.slice(offset, offset + limit).map(({ a, from }) => {
       const r = byId.get(a.reg_id)!;
       return {
         reg_id: a.reg_id,
@@ -55,7 +55,7 @@ export const searchRegulations = defineTool({
         title: a.title,
         path: a.path,
         effective_from: r.effective_from,
-        snippet: makeSnippet(a.text, q, stats, "[", "]", 30, 90) ?? makeSnippet(a.title ?? "", q, stats),
+        snippet: makeSnippet(a.text, q, stats, "[", "]", 30, 90, from) ?? makeSnippet(a.title ?? "", q, stats),
       };
     });
     return asText({ total: hits.length, showing: results.length, offset, results });

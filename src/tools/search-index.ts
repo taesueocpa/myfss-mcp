@@ -1,5 +1,5 @@
 import type Database from "better-sqlite3";
-import { FALSE_FRIENDS, idf, TF_CAP, type DocSignals, type QueryTerms, type RankStats } from "../search/rank.js";
+import { bestWindow, FALSE_FRIENDS, idf, RANK, recencyFactor, TF_CAP, type DocSignals, type QueryTerms, type RankStats } from "../search/rank.js";
 
 export interface FssDoc {
   ntt_id: number;
@@ -15,6 +15,7 @@ export interface FssIndex {
   byId: Map<number, FssDoc>;
   avgLen: number;
   df: Map<string, number>;
+  newest: string;
 }
 
 const DF_CACHE_MAX = 5000;
@@ -39,7 +40,10 @@ export function docIndex(db: Database.Database): FssIndex {
       buf: Buffer.from(all.toLowerCase(), "utf8"), len: all.length,
     });
   }
-  const ix: FssIndex = { docs, byId: new Map(docs.map((d) => [d.ntt_id, d])), avgLen: docs.length ? total / docs.length : 1, df: new Map() };
+  const ix: FssIndex = {
+    docs, byId: new Map(docs.map((d) => [d.ntt_id, d])), avgLen: docs.length ? total / docs.length : 1, df: new Map(),
+    newest: docs.reduce((m, d) => (d.date > m ? d.date : m), ""),
+  };
   cache.set(db, ix);
   return ix;
 }
@@ -54,6 +58,7 @@ export interface TermMatcher {
   find(buf: Buffer, from?: number): number;
   has(buf: Buffer): boolean;
   count(buf: Buffer, cap: number): number;
+  positions(buf: Buffer, cap: number): number[];
 }
 
 export function termMatcher(term: string): TermMatcher {
@@ -75,6 +80,11 @@ export function termMatcher(term: string): TermMatcher {
       let n = 0;
       for (let i = find(buf); i >= 0 && n < cap; i = find(buf, i + needle.length)) n++;
       return n;
+    },
+    positions: (buf, cap) => {
+      const out: number[] = [];
+      for (let i = find(buf); i >= 0 && out.length < cap; i = find(buf, i + needle.length)) out.push(i);
+      return out;
     },
   };
 }
@@ -120,29 +130,47 @@ export function rankStats(db: Database.Database, ix: FssIndex, q: QueryTerms): R
     }
     out.set(t, idf(df, ix.docs.length));
   }
-  return { idf: out, avgLen: ix.avgLen };
+  return { idf: out, avgLen: ix.avgLen, newest: ix.newest };
 }
 
 
-export const PHRASE_STAGE = 200;
+export const PHRASE_STAGE = 300;
+export const POS_CAP = 50_000;
+export const PASSAGE_SCAN_BUDGET = 150_000_000;
+
+export interface RankedDoc {
+  d: FssDoc;
+  winStart?: number;
+}
 
 export function rankDocs(
   docs: FssDoc[], q: QueryTerms, stats: RankStats, keep: number,
   relevance: (q: QueryTerms, stats: RankStats, d: DocSignals) => number,
-): FssDoc[] {
+): RankedDoc[] {
   const terms = q.terms.map(termMatcher);
+  const idfs = q.terms.map((t) => stats.idf.get(t) ?? 0);
   const phrases = q.phrases.map((p) => Buffer.from(p, "utf8"));
   const byScoreThenDate = (a: { d: FssDoc; s: number }, b: { d: FssDoc; s: number }) =>
     b.s - a.s || (a.d.date < b.d.date ? 1 : a.d.date > b.d.date ? -1 : 0);
+  let newest = "";
+  for (const d of docs) if (d.date > newest) newest = d.date;
+  newest = stats.newest ?? newest;
   const first = docs.map((d) => {
     const sig: DocSignals = { tf: terms.map((m) => m.count(d.buf, TF_CAP)), len: d.len, head: d.head, phraseInBody: false };
-    return { d, sig, s: relevance(q, stats, sig) };
+    return { d, sig, s: relevance(q, stats, sig) * recencyFactor(d.date, newest) };
   }).sort(byScoreThenDate);
-  if (!phrases.length) return first.map((x) => x.d);
-  const width = Math.max(PHRASE_STAGE, keep);
+  void keep;
+  const width = PHRASE_STAGE;
+  let spent = 0;
   const head = first.slice(0, width).map(({ d, sig }) => {
-    const full = { ...sig, phraseInBody: phrases.some((p) => d.buf.indexOf(p) >= 0) };
-    return { d, s: relevance(q, stats, full) };
+    spent += d.buf.length * terms.length;
+    const win = spent > PASSAGE_SCAN_BUDGET ? null
+      : bestWindow(terms.map((m) => m.positions(d.buf, POS_CAP)), idfs, RANK.windowBytes);
+    const full: DocSignals = {
+      ...sig, phraseInBody: phrases.some((p) => d.buf.indexOf(p) >= 0),
+      ...(win ? { passage: win.score, passageAll: win.all } : {}),
+    };
+    return { d, s: relevance(q, stats, full) * recencyFactor(d.date, newest), winStart: win?.start };
   }).sort(byScoreThenDate);
-  return [...head.map((x) => x.d), ...first.slice(width).map((x) => x.d)];
+  return [...head.map((x) => ({ d: x.d, winStart: x.winStart })), ...first.slice(width).map((x) => ({ d: x.d }))];
 }
